@@ -24,12 +24,14 @@ import { UserProfileModal } from './components/modals/UserProfileModal';
 import { AuthLoginModal } from './components/modals/AuthLoginModal';
 
 const AppContent: React.FC = () => {
-  const { activeTab, getBgImage, theme, isSupabaseModalOpen, setIsSupabaseModalOpen } = useApp();
+  const { currentUser, isAuthModalOpen, isAuthenticated, activeTab, getBgImage, theme, isSupabaseModalOpen, setIsSupabaseModalOpen } = useApp();
 
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [isAddEventModalOpen, setIsAddEventModalOpen] = useState(false);
   const [isAddDiffusionModalOpen, setIsAddDiffusionModalOpen] = useState(false);
   const [isAddPaymentModalOpen, setIsAddPaymentModalOpen] = useState(false);
+
+  if (!isAuthenticated) return <AuthLoginModal />;
 
   const bgImage = getBgImage();
 
@@ -113,8 +115,8 @@ const AppContent: React.FC = () => {
         onClose={() => setIsSupabaseModalOpen(false)}
       />
 
-      <UserProfileModal />
-      <AuthLoginModal />
+      <UserProfileModal key={currentUser.id} />
+      {isAuthModalOpen && <AuthLoginModal />}
     </div>
   );
 };

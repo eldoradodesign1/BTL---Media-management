@@ -33,10 +33,13 @@ export const AuthLoginModal: React.FC = () => {
     isAuthModalOpen,
     setIsAuthModalOpen,
     currentUser,
-    isSupabaseConnected,
+    accessStatus,
+    reloadDirectory,
+    loginPhone,
+    isAuthenticated,
   } = useApp();
 
-  const [identifier, setIdentifier] = useState(currentUser?.phone || '');
+  const [identifier, setIdentifier] = useState(loginPhone || currentUser?.phone || '');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -118,8 +121,9 @@ export const AuthLoginModal: React.FC = () => {
               : 'Sélectionnez votre avatar ou connectez-vous avec votre téléphone.'}
           </p>
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/5 border border-white/10 text-slate-400 text-[11px] font-semibold mt-3">
-            {isSupabaseConnected ? <Database className="w-3.5 h-3.5 text-[var(--btl-mint)]" /> : <AlertCircle className="w-3.5 h-3.5 text-amber-300" />}
-            <span>{isSupabaseConnected ? `${users.length} comptes d’accès disponibles` : 'Connexion aux bases en cours'}</span>
+            {accessStatus === 'ready' ? <Database className="w-3.5 h-3.5 text-[var(--btl-mint)]" /> : <AlertCircle className="w-3.5 h-3.5 text-amber-300" />}
+            <span>{accessStatus === 'ready' ? `${users.length} comptes d’accès disponibles` : accessStatus === 'loading' ? 'Chargement des comptes…' : 'Annuaire indisponible'}</span>
+            {accessStatus === 'error' && <button type="button" onClick={reloadDirectory} className="underline">Réessayer</button>}
           </div>
         </div>
 
@@ -176,7 +180,7 @@ export const AuthLoginModal: React.FC = () => {
                     <button type="button" onClick={() => setShowPassword((value) => !value)} className="absolute right-3 top-3 text-slate-500 hover:text-slate-300">{showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}</button>
                   </div>
                 </div>
-                <button type="submit" disabled={isSubmitting} className="w-full py-3 rounded-xl bg-gradient-to-r from-violet-200 to-teal-200 hover:from-violet-100 hover:to-teal-100 text-slate-950 text-xs font-extrabold transition-colors flex items-center justify-center gap-2 disabled:opacity-60">
+                <button type="submit" disabled={isSubmitting || accessStatus !== 'ready'} className="w-full py-3 rounded-xl bg-gradient-to-r from-violet-200 to-teal-200 hover:from-violet-100 hover:to-teal-100 text-slate-950 text-xs font-extrabold transition-colors flex items-center justify-center gap-2 disabled:opacity-60">
                   <span>{isSubmitting ? 'Connexion…' : 'Se connecter'}</span><ArrowRight className="w-4 h-4" />
                 </button>
               </form>
@@ -197,10 +201,8 @@ export const AuthLoginModal: React.FC = () => {
         </div>
 
         <div className="p-4 bg-slate-950/80 border-t border-white/10 text-center text-[11px] text-slate-500 flex items-center justify-center gap-1"><ShieldCheck className="w-3.5 h-3.5 text-[var(--btl-mint)]" />Accès réservé aux équipes BTL autorisées</div>
-        {isAuthenticatedSafe(currentUser?.id) && <button type="button" onClick={() => setIsAuthModalOpen(false)} className="absolute top-4 right-4 text-slate-500 hover:text-white" aria-label="Fermer"><UserRound className="w-4 h-4" /></button>}
+        {isAuthenticated && <button type="button" onClick={() => setIsAuthModalOpen(false)} className="absolute top-4 right-4 text-slate-500 hover:text-white" aria-label="Fermer"><UserRound className="w-4 h-4" /></button>}
       </div>
     </div>
   );
 };
-
-const isAuthenticatedSafe = (id: string | undefined) => Boolean(id && id !== 'anonymous');

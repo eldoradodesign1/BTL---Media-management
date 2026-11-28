@@ -29,8 +29,8 @@ export const UserProfileModal: React.FC = () => {
   const [name, setName] = useState(currentUser?.name || '');
   const [phone, setPhone] = useState(currentUser?.phone || '');
   const [avatar, setAvatar] = useState(currentUser?.avatar || '');
-  const [password, setPassword] = useState(currentUser?.password || '123456');
-  const [confirmPassword, setConfirmPassword] = useState(currentUser?.password || '123456');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [clientId, setClientId] = useState(currentUser?.clientId || '');
   const [showPassword, setShowPassword] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -92,11 +92,13 @@ export const UserProfileModal: React.FC = () => {
         name,
         phone,
         avatar,
-        password,
+        password: password || undefined,
         clientId: clientId || undefined
       });
 
       if (res.success) {
+        setPassword('');
+        setConfirmPassword('');
         setStatusMessage({ type: 'success', text: 'Profil mis à jour avec succès !' });
         setTimeout(() => {
           setIsProfileModalOpen(false);

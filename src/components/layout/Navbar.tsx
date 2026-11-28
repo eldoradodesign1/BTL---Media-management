@@ -30,7 +30,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenExportModal }) => {
     theme,
     setTheme,
     currentUser,
-    setCurrentUser,
+    selectLoginPhone,
     users,
     globalSearchQuery,
     setGlobalSearchQuery,
@@ -313,6 +313,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenExportModal }) => {
 
                 <button
                   onClick={() => {
+                    selectLoginPhone(currentUser.phone || '');
                     setIsAuthModalOpen(true);
                     setIsUserMenuOpen(false);
                   }}
@@ -325,9 +326,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenExportModal }) => {
 
               <div className="text-[10px] font-semibold uppercase tracking-wider text-cyan-400 px-3 py-1 mt-2 border-t border-white/10 flex items-center justify-between">
                 <span>Comptes enregistrés ({users.length})</span>
-                {currentUser.role !== 'super-admin' && (
-                  <span className="text-[9px] text-amber-400 font-normal">Mot de passe requis</span>
-                )}
+                <span className="text-[9px] text-amber-400 font-normal">Mot de passe requis</span>
               </div>
               <div className="space-y-1 mt-1 max-h-48 overflow-y-auto pr-1">
                 {users.map((u) => {
@@ -337,11 +336,8 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenExportModal }) => {
                     <button
                       key={u.id}
                       onClick={() => {
-                        if (currentUser.role === 'super-admin') {
-                          setCurrentUser(u);
-                        } else {
-                          setIsAuthModalOpen(true);
-                        }
+                        selectLoginPhone(u.phone || '');
+                        setIsAuthModalOpen(true);
                         setIsUserMenuOpen(false);
                       }}
                       className={`w-full flex items-center justify-between p-2 rounded-xl text-xs transition-all text-left ${

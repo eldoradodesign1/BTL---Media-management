@@ -33,7 +33,7 @@ import {
 import { supabaseService } from '../lib/supabaseService';
 import { getSupabaseConfig } from '../lib/supabase';
 import { accessService } from '../lib/accessService';
-import { getAccessSupabaseConfig } from '../lib/accessSupabase';
+import { getAccessSupabaseClient, getAccessSupabaseConfig } from '../lib/accessSupabase';
 
 // Background images generated for themes
 import darkBg from '../assets/images/bg_dark_smoke_1786007004233.jpg';
@@ -55,7 +55,10 @@ interface AppContextType {
 
   // Active User & Role
   currentUser: User;
-  setCurrentUser: (u: User) => void;
+  accessStatus: 'loading' | 'ready' | 'error';
+  reloadDirectory: () => Promise<void>;
+  loginPhone: string;
+  selectLoginPhone: (phone: string) => void;
   users: User[];
   isAuthenticated: boolean;
   login: (identifier: string, password: string) => Promise<{ success: boolean; message?: string }>;
@@ -144,6 +147,11 @@ interface AppContextType {
   resetUserShortcutsToDefault: () => Promise<void>;
 }
 
+const ANONYMOUS_USER: User = {
+  id: 'anonymous', name: 'Connexion requise', email: '', phone: '',
+  role: 'operations', avatar: 'https://api.dicebear.com/7.x/initials/svg?seed=BTL',
+};
+
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -165,16 +173,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // User & Auth State
   const [users, setUsers] = useState<User[]>([]);
-  const [currentUser, setCurrentUser] = useState<User>(() => ({
-    id: 'anonymous',
-    name: 'Connexion requise',
-    email: '',
-    phone: '',
-    role: 'operations',
-    avatar: 'https://api.dicebear.com/7.x/initials/svg?seed=BTL'
-  }));
-
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => Boolean(localStorage.getItem('mcm_authenticated_user_id')));
+  const [accessStatus, setAccessStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [authId, setAuthId] = useState<string | null>(null);
+  const [loginPhone, selectLoginPhone] = useState('');
+  const sessionUser = authId ? users.find(user => user.authUserId === authId) : undefined;
+  const isAuthenticated = Boolean(sessionUser);
+  const currentUser: User = sessionUser ?? ANONYMOUS_USER;
 
   // Navigation & Modals
   const [activeTab, setActiveTab] = useState<string>('dashboard');
@@ -184,7 +188,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isSupabaseModalOpen, setIsSupabaseModalOpen] = useState<boolean>(false);
   const [isSupabaseConnected, setIsSupabaseConnected] = useState<boolean>(false);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState<boolean>(false);
-  const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(() => !Boolean(localStorage.getItem('mcm_authenticated_user_id')));
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
 
   // Core Data loaded from localStorage or empty when Supabase is active
   const isDbConfigured = getSupabaseConfig().isConfigured;
@@ -295,31 +299,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return false;
     }
 
-    const [remoteData, accessUsers] = await Promise.all([
-      supabaseService.loadAllData(),
-      accessService.loadUsers(),
-    ]);
+    const remoteData = await supabaseService.loadAllData();
     if (!remoteData) {
       setIsSupabaseConnected(false);
       return false;
     }
 
     setIsSupabaseConnected(true);
-
-    setUsers(accessUsers);
-    const savedAccessUserId = localStorage.getItem('mcm_authenticated_user_id');
-    const authenticatedAccessUser = savedAccessUserId
-      ? accessUsers.find((user) => user.id === savedAccessUserId)
-      : undefined;
-    if (authenticatedAccessUser) {
-      setCurrentUser(authenticatedAccessUser);
-      setIsAuthenticated(true);
-      setIsAuthModalOpen(false);
-    } else {
-      localStorage.removeItem('mcm_authenticated_user_id');
-      setIsAuthenticated(false);
-      setIsAuthModalOpen(true);
-    }
 
     setRegions(remoteData.regions || []);
     setClients(remoteData.clients || []);
@@ -341,26 +327,64 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   // Authentication & Profile Actions
-  const login = useCallback(async (identifier: string, pass: string) => {
-    const matched = accessService.findByIdentifier(users, identifier);
-    if (!matched) {
-      return { success: false, message: 'Aucun compte autorisé trouvé avec cet identifiant.' };
+  const reloadDirectory = useCallback(async () => {
+    setAccessStatus('loading');
+    try {
+      setUsers(await accessService.loadUsers());
+      setAccessStatus('ready');
+    } catch {
+      setAccessStatus('error');
     }
-    const expectedPass = matched.password || '123456';
-    if (pass !== expectedPass) {
-      return { success: false, message: 'Mot de passe incorrect.' };
-    }
+  }, []);
 
-    setCurrentUser(matched);
-    setIsAuthenticated(true);
-    localStorage.setItem('mcm_authenticated_user_id', matched.id);
+  useEffect(() => { void reloadDirectory(); }, [reloadDirectory]);
+
+  useEffect(() => {
+    const client = getAccessSupabaseClient();
+    if (!client) return;
+    let version = 0;
+    const { data } = client.auth.onAuthStateChange((_event, session) => {
+      const request = ++version;
+      if (!session) {
+        setAuthId(null);
+        return;
+      }
+      // Verify restored and cross-tab sessions outside the Auth event callback.
+      setTimeout(async () => {
+        if (request !== version) return;
+        const { data, error } = await client.auth.getUser(session.access_token);
+        if (request === version) setAuthId(error ? null : data.user?.id ?? null);
+      }, 0);
+    });
+    return () => { version++; data.subscription.unsubscribe(); };
+  }, []);
+
+  const login = useCallback(async (identifier: string, pass: string) => {
+    const client = getAccessSupabaseClient();
+    if (!client || accessStatus !== 'ready') {
+      return { success: false, message: 'Annuaire indisponible. Réessayez dans un instant.' };
+    }
+    const matched = accessService.findByIdentifier(users, identifier);
+    const invalid = { success: false, message: 'Téléphone ou mot de passe incorrect, ou compte non autorisé.' };
+    if (!matched?.phone || !matched.authUserId) return invalid;
+    // Orbit Auth uses the digits of the phone as stored in the shared directory.
+    const email = matched.phone.replace(/\D/g, '') + '@users.orbit.local';
+    const { data, error } = await client.auth.signInWithPassword({ email, password: pass });
+    if (error) return error.code === 'invalid_credentials' ? invalid :
+      { success: false, message: 'Connexion impossible pour le moment. Réessayez dans un instant.' };
+    if (data.user.id !== matched.authUserId) {
+      await client.auth.signOut({ scope: 'local' });
+      return invalid;
+    }
+    setAuthId(data.user.id);
+    setIsAuthModalOpen(false);
     addNotification({
       type: 'success',
       title: 'Connexion réussie',
       message: `Bienvenue, ${matched.name} !`
     });
     return { success: true };
-  }, [users, addNotification]);
+  }, [users, accessStatus, addNotification]);
 
   const requestPasswordReset = useCallback(async (identifier: string, reason?: string) => {
     const matched = accessService.findByIdentifier(users, identifier);
@@ -390,9 +414,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { success: true, message: 'Demande transmise avec succès et enregistrée en base de données.' };
   }, [users, addNotification, logAuditAction, passwordResetRequests]);
 
-  const logout = useCallback(() => {
-    setIsAuthenticated(false);
-    setIsAuthModalOpen(true);
+  const logout = useCallback(async () => {
+    const client = getAccessSupabaseClient();
+    const result = await client?.auth.signOut({ scope: 'local' });
+    if (result?.error) {
+      addNotification({ type: 'error', title: 'Déconnexion impossible', message: 'Réessayez dans un instant.' });
+      return;
+    }
+    setAuthId(null);
+    selectLoginPhone('');
+    setIsAuthModalOpen(false);
     addNotification({
       type: 'info',
       title: 'Déconnexion',
@@ -408,16 +439,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...(data.name ? { name: data.name } : {}),
       ...(data.phone ? { phone: data.phone } : {}),
       ...(data.avatar ? { avatar: data.avatar } : {}),
-      ...(data.password ? { password: data.password } : {}),
       ...(data.clientId ? { clientId: data.clientId } : {}),
     };
 
-    setCurrentUser(updatedUser);
-    setUsers(prev => prev.map(u => u.id === currentUser.id ? updatedUser : u));
-
-    // Save to Supabase
     const res = await accessService.updateUserProfile(currentUser.id, data);
     if (res.success) {
+      setUsers(prev => prev.map(u => u.id === currentUser.id ? updatedUser : u));
       addNotification({
         type: 'success',
         title: 'Profil mis à jour',
@@ -425,12 +452,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       return { success: true };
     } else {
-      addNotification({
-        type: 'warning',
-        title: 'Mise à jour locale',
-        message: res.message || 'Changements sauvegardés en local (Erreur Supabase).'
-      });
-      return { success: true, message: res.message };
+      return { success: false, message: res.message || 'Impossible de sauvegarder le profil.' };
     }
   }, [currentUser, addNotification]);
 
@@ -455,8 +477,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Initial load effect for Supabase
   useEffect(() => {
-    syncFromSupabase();
-  }, [syncFromSupabase]);
+    if (isAuthenticated) void syncFromSupabase();
+  }, [isAuthenticated, syncFromSupabase]);
 
   // Recalculate Business Logic Rules Engine
   const recalculateAll = useCallback(() => {
@@ -963,7 +985,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setTheme,
         getBgImage,
         currentUser,
-        setCurrentUser,
+        accessStatus,
+        reloadDirectory,
+        loginPhone,
+        selectLoginPhone,
         users,
         isAuthenticated,
         login,
@@ -972,7 +997,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateUserProfile,
         isProfileModalOpen,
         setIsProfileModalOpen,
-        isAuthModalOpen,
+        isAuthModalOpen: !isAuthenticated || isAuthModalOpen,
         setIsAuthModalOpen,
         activeTab,
         setActiveTab,

@@ -10,7 +10,7 @@ export interface User {
   role: UserRole;
   avatar: string;
   clientId?: string;
-  password?: string;
+  authUserId?: string;
 }
 
 export interface Region {

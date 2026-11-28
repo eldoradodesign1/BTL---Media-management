@@ -16,7 +16,9 @@ export const getAccessSupabaseClient = (): SupabaseClient | null => {
   if (!config.isConfigured) return null;
   if (!accessSupabaseInstance) {
     try {
-      accessSupabaseInstance = createClient(config.url, config.anonKey);
+      accessSupabaseInstance = createClient(config.url, config.anonKey, {
+        auth: { storageKey: "btl-media-access-session" },
+      });
     } catch (error) {
       console.error('Error initializing access Supabase client:', error);
       return null;
@@ -30,4 +32,4 @@ export const resetAccessSupabaseClient = () => {
 };
 
 export const normalizePhone = (value: string | null | undefined) =>
-  (value || '').replace(/\D/g, '');
+  (value || '').replace(/\D/g, '').replace(/^(?:00)?243(?=\d{9}$)/, '0');

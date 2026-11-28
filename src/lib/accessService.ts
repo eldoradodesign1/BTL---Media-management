@@ -26,21 +26,20 @@ const mapAccessUser = (row: any): User | null => {
     phone: row.phone || row.whatsapp_phone || '',
     role: ROLE_MAP[sourceRole],
     avatar: avatarFor(row),
-    password: row.password_hash || '',
+    authUserId: row.auth_user_id,
   };
 };
 
 export const accessService = {
   async loadUsers(): Promise<User[]> {
     const client = getAccessSupabaseClient();
-    if (!client) return [];
+    if (!client) throw new Error('Base utilisateurs non configurée.');
     const { data, error } = await client
       .from('users')
-      .select('id,phone,whatsapp_phone,full_name,role,password_hash,avatar_url,is_active,supervisor_id')
-      .limit(500);
+      .select('id,phone,whatsapp_phone,full_name,role,auth_user_id,avatar_url,is_active')
+      .in('role', [...ALLOWED_SOURCE_ROLES]);
     if (error || !data) {
-      console.error('Erreur chargement utilisateurs d’accès:', error);
-      return [];
+      throw new Error('Annuaire des comptes indisponible.');
     }
     return data.map(mapAccessUser).filter((user): user is User => Boolean(user));
   },
@@ -52,9 +51,13 @@ export const accessService = {
     if (data.name !== undefined) payload.full_name = data.name;
     if (data.phone !== undefined) payload.phone = data.phone;
     if (data.avatar !== undefined) payload.avatar_url = data.avatar;
-    if (data.password !== undefined) payload.password_hash = data.password;
     const { error } = await client.from('users').update(payload).eq('id', userId);
-    return error ? { success: false, message: error.message } : { success: true };
+    if (error) return { success: false, message: error.message };
+    if (data.password) {
+      const result = await client.auth.updateUser({ password: data.password });
+      if (result.error) return { success: false, message: result.error.message };
+    }
+    return { success: true };
   },
 
   async loadUserShortcuts(userId: string): Promise<UserShortcut[]> {
